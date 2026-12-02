@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'MySchedule_Source.zip'
+      - '**.zip'
       - '.github/workflows/build-apk.yml'
 permissions:
   contents: read
@@ -13,10 +13,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Unpack Android project
+      - name: Find and unpack Android project
         run: |
-          mkdir project
-          unzip -q MySchedule_Source.zip -d project
+          set -euo pipefail
+          ZIP_FILE=""
+          for candidate in MySchedule_Source_FIXED.zip MySchedule_Source.zip; do
+            if [ -f "$candidate" ]; then ZIP_FILE="$candidate"; break; fi
+          done
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No MySchedule source ZIP found in repository root."
+            ls -la
+            exit 1
+          fi
+          mkdir -p project
+          unzip -q "$ZIP_FILE" -d project
+          if [ ! -f project/settings.gradle.kts ] || [ ! -d project/app ]; then
+            echo "ZIP layout is invalid. Expected settings.gradle.kts and app/ at archive root."
+            find project -maxdepth 4 -type f | sort | head -100
+            exit 1
+          fi
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -28,7 +43,7 @@ jobs:
           gradle-version: '8.9'
       - name: Build APK
         working-directory: project
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
